@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TOS 雙向細目表生成系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 自定義滾動條與輸入框特效 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        
+        /* 儲存格發光特效 */
+        .score-input {
+            transition: all 0.2s ease-in-out;
+            -moz-appearance: textfield;
+        }
+        .score-input::-webkit-outer-spin-button,
+        .score-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .score-input:focus {
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.6); /* 藍色光暈 */
+            transform: scale(1.05);
+            z-index: 10;
+            position: relative;
+        }
+
+        /* 表格樣式 */
+        table {
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+        th, td {
+            border: 1px solid #1e3a8a; /* 深藍色邊框 */
+        }
+        th {
+            background-color: #1e3a8a;
+            color: white;
+            position: sticky;
+            top: 0;
+            z-index: 20;
+        }
+        .row-header {
+            background-color: #f0f9ff;
+            color: #1e3a8a;
+            font-weight: 600;
+            position: sticky;
+            left: 0;
+            z-index: 15;
+            border-right: 2px solid #1e3a8a;
+        }
+        .top-left-header {
+            z-index: 25;
+            left: 0;
+            border-right: 2px solid #1e3a8a;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 font-sans flex flex-col md:flex-row overflow-hidden">
+
+    <!-- 左側面板 (控制面板) -->
+    <aside class="w-full md:w-80 lg:w-96 bg-white shadow-xl flex flex-col h-auto md:h-screen z-30 shrink-0 border-r border-gray-200">
+        <div class="p-6 flex-1 flex flex-col overflow-y-auto">
+            <h1 class="text-2xl font-bold text-blue-900 mb-2 border-b-2 border-blue-900 pb-2">📊 雙向細目表生成器</h1>
+            <p class="text-sm text-gray-500 mb-6">Two-way Specification Table Generator</p>
+
+            <!-- 步驟一：設定主題 -->
+            <div id="step1Panel" class="flex flex-col flex-1">
+                <div class="mb-4">
+                    <label for="topicsInput" class="block text-sm font-semibold text-gray-700 mb-2">
+                        步驟一：教學主題 (每行一個)
+                    </label>
+                    <textarea id="topicsInput" rows="8" 
+                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none text-sm"
+                        placeholder="請輸入教學主題...&#10;例如：&#10;第一章 三角形的定義&#10;第二章 面積計算公式&#10;第三章 綜合應用與比較分析"></textarea>
+                    <div id="errorMsg" class="text-red-500 text-xs mt-1 hidden">請輸入至少一個教學主題！</div>
+                </div>
+
+                <div class="mb-6 bg-blue-50 p-4 rounded-lg border border-blue-100">
+                    <label for="targetScore" class="block text-sm font-semibold text-blue-900 mb-2">
+                        🎯 目標總分設定
+                    </label>
+                    <div class="flex items-center">
+                        <input type="number" id="targetScore" value="100" min="1" 
+                            class="w-full p-2 border border-blue-300 rounded text-lg font-bold text-center text-blue-900 focus:ring-2 focus:ring-blue-500 outline-none">
+                        <span class="ml-2 font-medium text-blue-800">分</span>
+                    </div>
+                    <p class="text-xs text-blue-600 mt-2">僅作對照檢核使用。</p>
+                </div>
+
+                <div class="mt-auto flex flex-col gap-3">
+                    <button onclick="generateTableOnly()" 
+                        class="w-full flex items-center justify-center gap-2 bg-white border-2 border-blue-600 text-blue-700 hover:bg-blue-50 py-3 px-4 rounded-lg font-medium transition-colors shadow-sm">
+                        <span>📋</span> 直接建立空表 (手動填寫)
+                    </button>
+                    <button onclick="goToStep2()" 
+                        class="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white py-3 px-4 rounded-lg font-medium transition-colors shadow-sm">
+                        <span>📝</span> 下一步：匯入考卷題目
+                    </button>
+                </div>
+            </div>
+
+            <!-- 步驟二：上傳考卷 (初始隱藏) -->
+            <div id="step2Panel" class="flex flex-col flex-1 hidden">
+                <div class="mb-4 flex-1 flex flex-col">
+                    <label for="examInput" class="block text-sm font-semibold text-gray-700 mb-2 flex justify-between items-center">
+                        <span>步驟二：貼上考卷內容</span>
+                        <button onclick="goToStep1()" class="text-xs text-blue-600 hover:text-blue-800 underline">返回修改主題</button>
+                    </label>
+                    <textarea id="examInput" 
+                        class="w-full flex-1 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none resize-none text-sm"
+                        placeholder="請在此貼上您的測驗卷題目...&#10;&#10;例如：&#10;1. 請問等腰三角形的定義為何？(5分)&#10;2. 計算底邊長為4，高為3的三角形面積。(10分)"></textarea>
+                    <div id="examErrorMsg" class="text-red-500 text-xs mt-1 hidden">請輸入考卷內容！</div>
+                    <p class="text-xs text-gray-500 mt-2">系統會根據題號 (如 1.、2.) 或換行自動為您分割題目，並嘗試抓取配分。</p>
+                </div>
+
+                <div class="mt-auto">
+                    <button onclick="processExam()" 
+                        class="w-full flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white py-3 px-4 rounded-lg font-medium transition-colors shadow-md">
+                        <span>✨</span> 分割題目並手動設定
+                    </button>
+                </div>
+            </div>
+
+            <!-- 步驟三：逐題審視與調整 (初始隱藏) -->
+            <div id="step3Panel" class="flex flex-col flex-1 hidden overflow-hidden">
+                <div class="mb-2 flex justify-between items-center border-b border-gray-200 pb-2 shrink-0">
+                    <span class="text-sm font-semibold text-gray-700">步驟三：逐題分類與配分</span>
+                    <button onclick="goToStep2()" class="text-xs text-blue-600 hover:text-blue-800 underline">返回重貼考卷</button>
+                </div>
+                <p class="text-xs text-gray-500 mb-3 shrink-0">您可以在此微調每一題的分類與配分，右側細目表會即時連動更新。</p>
+                
+                <!-- 題目列表容器 -->
+                <div id="questionListContainer" class="flex-1 overflow-y-auto pr-1 space-y-3 pb-2">
+                    <!-- 動態生成題目卡片 -->
+                </div>
+
+                <!-- 手動新增按鈕 -->
+                <div class="mt-2 shrink-0 pt-2 border-t border-gray-100">
+                    <button onclick="addQuestion()" 
+                        class="w-full flex items-center justify-center gap-1 bg-green-50 hover:bg-green-100 border border-green-200 text-green-700 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
+                        <span>➕</span> 手動增加題目
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="bg-gray-50 p-4 border-t text-center text-xs text-gray-400" id="statusFooter">
+            編輯模式
+        </div>
+    </aside>
+
+    <!-- 右側面板 (細目表畫布) -->
+    <main class="flex-1 bg-gray-100 p-4 md:p-8 flex flex-col h-screen overflow-hidden">
+        <div class="bg-white rounded-xl shadow-lg border border-gray-200 flex-1 flex flex-col overflow-hidden">
+            
+            <div class="p-5 border-b flex justify-between items-center bg-gray-50">
+                <h2 class="text-lg font-bold text-gray-700">細目表預覽區</h2>
+                <div class="flex items-center gap-2 sm:gap-4">
+                    <button id="copyBtn" onclick="copyTableToWord()" class="flex items-center gap-1 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 py-1.5 px-3 rounded shadow-sm text-sm font-medium transition-colors">
+                        📋 複製為 Word 表格
+                    </button>
+                    <div class="text-sm text-gray-500 hidden sm:block">當前總計：</div>
+                    <div id="grandTotalDisplay" class="text-2xl font-black text-gray-800 px-3 py-1 rounded bg-gray-200">
+                        0 / 100
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-auto p-4" id="tableContainer">
+                <div class="h-full flex items-center justify-center text-gray-400 flex-col">
+                    <svg class="w-16 h-16 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                    <p>請在左側輸入主題並點擊建立空表或匯入題目</p>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        const bloomLevels = ['記憶', '理解', '應用', '分析', '評鑑', '創造'];
+        let topics = [];
+        let scores = [];
+        let questionsData = []; // 儲存分割後的逐題資料
+
+        // 預設填入一些測試資料
+        document.getElementById('topicsInput').value = 
+            "三角形的定義與性質\n面積計算公式\n幾何圖形綜合分析\n實際問題解決方案設計";
+
+        function getTargetScore() {
+            return parseInt(document.getElementById('targetScore').value) || 100;
+        }
+
+        function getTopicsFromInput() {
+            const text = document.getElementById('topicsInput').value;
+            return text.split('\n').map(t => t.trim()).filter(t => t !== '');
+        }
+
+        // 面板切換邏輯
+        function goToStep1() {
+            document.getElementById('step2Panel').classList.add('hidden');
+            document.getElementById('step2Panel').classList.remove('flex');
+            document.getElementById('step3Panel').classList.add('hidden');
+            document.getElementById('step3Panel').classList.remove('flex');
+            document.getElementById('step1Panel').classList.remove('hidden');
+            document.getElementById('step1Panel').classList.add('flex');
+        }
+
+        function goToStep2() {
+            topics = getTopicsFromInput();
+            const errorMsg = document.getElementById('errorMsg');
+            
+            if (topics.length === 0) {
+                errorMsg.classList.remove('hidden');
+                document.getElementById('topicsInput').classList.add('border-red-500');
+                return;
+            } else {
+                errorMsg.classList.add('hidden');
+                document.getElementById('topicsInput').classList.remove('border-red-500');
+            }
+
+            // 產生空表格為底
+            scores = topics.map(() => Array(bloomLevels.length).fill(0));
+            renderTable();
+
+            document.getElementById('step1Panel').classList.add('hidden');
+            document.getElementById('step1Panel').classList.remove('flex');
+            document.getElementById('step3Panel').classList.add('hidden');
+            document.getElementById('step3Panel').classList.remove('flex');
+            document.getElementById('step2Panel').classList.remove('hidden');
+            document.getElementById('step2Panel').classList.add('flex');
+        }
+
+        function goToStep3() {
+            document.getElementById('step1Panel').classList.add('hidden');
+            document.getElementById('step1Panel').classList.remove('flex');
+            document.getElementById('step2Panel').classList.add('hidden');
+            document.getElementById('step2Panel').classList.remove('flex');
+            document.getElementById('step3Panel').classList.remove('hidden');
+            document.getElementById('step3Panel').classList.add('flex');
+        }
+
+        // 直接在第一步產生空表 (略過匯入)
+        function generateTableOnly() {
+            topics = getTopicsFromInput();
+            const errorMsg = document.getElementById('errorMsg');
+            
+            if (topics.length === 0) {
+                errorMsg.classList.remove('hidden');
+                document.getElementById('topicsInput').classList.add('border-red-500');
+                return;
+            }
+            errorMsg.classList.add('hidden');
+            document.getElementById('topicsInput').classList.remove('border-red-500');
+
+            scores = topics.map(() => Array(bloomLevels.length).fill(0));
+            renderTable();
+        }
+
+        // 解析貼上的考卷文字 (以換行為主體)
+        function parseExamText(text) {
+            const lines = text.split('\n');
+            const rawQuestions = [];
+
+            // 1. 初步過濾：以換行為基準，將每行非空白文字推入陣列
+            lines.forEach(line => {
+                const trimmed = line.trim();
+                if (trimmed) rawQuestions.push({ text: trimmed });
+            });
+
+            // 2. 合併選項：若該行開頭明顯是選擇題選項 (如 A. B、 (C) ①)，則併入上一題
+            const mergedQuestions = [];
+            rawQuestions.forEach(q => {
+                const isOption = /^([A-EＡ-Ｅa-e][\.、\)]|\([A-EＡ-Ｅa-e]\)|[①②③④⑤])/.test(q.text);
+                if (isOption && mergedQuestions.length > 0) {
+                    mergedQuestions[mergedQuestions.length - 1].text += ' ' + q.text;
+                } else {
+                    mergedQuestions.push(q);
+                }
+            });
+
+            // 3. 處理並萃取分數
+            return mergedQuestions.map((q, idx) => {
+                let score = 1; // 預設 1 分
+                
+                // 尋找 (5分)、[10%]、【2分】 等格式
+                const scoreMatch = q.text.match(/[(（\[【]?\s*(\d+)\s*(?:分|%)[)）\]】]?/);
+                if (scoreMatch) {
+                    score = parseInt(scoreMatch[1]);
+                }
+                
+                // 盡可能去除前面的題號，讓卡片顯示更乾淨
+                // 支援: 1. , 1、 , (1) , Q1: , 第1題 , 一、
+                let cleanText = q.text.replace(/^(\s*[\(（]?\s*[Q第]?\s*[0-9一二三四五六七八九十]+\s*[\.、\)）:]\s*|\s*第\s*[0-9一二三四五六七八九十]+\s*題\s*)/i, '').trim();
+                
+                // 限制預覽字數
+                if (cleanText.length > 30) cleanText = cleanText.substring(0, 30) + '...';
+
+                return {
+                    id: idx + 1,
+                    text: cleanText || "未命名題目",
+                    score: score,
+                    topicIndex: 0, // 預設歸類為第一個主題
+                    bloomIndex: 0  // 預設歸類為第一個層次
+                };
+            });
+        }
+
+        // 處理匯入的題目
+        function processExam() {
+            const examText = document.getElementById('examInput').value;
+            const errorMsg = document.getElementById('examErrorMsg');
+            
+            if (!examText.trim()) {
+                errorMsg.classList.remove('hidden');
+                document.getElementById('examInput').classList.add('border-red-500');
+                return;
+            }
+            errorMsg.classList.add('hidden');
+            document.getElementById('examInput').classList.remove('border-red-500');
+
+            // 執行純前端解析邏輯
+            questionsData = parseExamText(examText);
+            
+            if (questionsData.length === 0) {
+                alert("無法解析出任何題目，請檢查格式。");
+                return;
+            }
+
+            renderStep3();
+            goToStep3();
+            recalculateTableFromQuestions();
+            
+            // 視覺更新提示
+            const container = document.getElementById('tableContainer');
+            container.style.opacity = '0.5';
+            setTimeout(() => { container.style.opacity = '1'; }, 200);
+        }
+
+        // 渲染步驟三的題目清單
+        function renderStep3() {
+            const container = document.getElementById('questionListContainer');
+            if (questionsData.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-500">目前沒有題目，請手動新增或返回匯入考卷。</p>';
+                return;
+            }
+
+            let html = '';
+            questionsData.forEach((q, index) => {
+                let topicOptions = topics.map((t, i) => `<option value="${i}" ${q.topicIndex === i ? 'selected' : ''}>${t}</option>`).join('');
+                let bloomOptions = bloomLevels.map((b, i) => `<option value="${i}" ${q.bloomIndex === i ? 'selected' : ''}>${b}</option>`).join('');
+
+                html += `
+                    <div class="bg-blue-50/50 border border-blue-100 p-3 rounded-lg text-sm shadow-sm transition-all hover:shadow-md relative group">
+                        
+                        <!-- 刪除按鈕 -->
+                        <button onclick="deleteQuestion(${index})" class="absolute top-2 right-2 text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity bg-white rounded-full p-1 shadow-sm" title="刪除此題">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+
+                        <div class="font-bold text-blue-900 mb-2 pr-8 flex items-center gap-1">
+                            <span class="shrink-0 text-xs bg-blue-200 text-blue-800 px-1.5 py-0.5 rounded">Q${index + 1}</span>
+                            <input type="text" value="${q.text}" oninput="updateQuestion(${index}, 'text', this.value)" class="w-full bg-transparent border-b border-transparent hover:border-blue-300 focus:border-blue-500 outline-none px-1 text-blue-900 font-bold truncate" placeholder="輸入題目...">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 mb-2">
+                            <div>
+                                <label class="text-xs text-blue-800 mb-1 block">主題歸類</label>
+                                <select class="w-full p-1.5 border border-blue-200 rounded bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500" onchange="updateQuestion(${index}, 'topicIndex', this.value)">
+                                    ${topicOptions}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-xs text-blue-800 mb-1 block">認知層次</label>
+                                <select class="w-full p-1.5 border border-blue-200 rounded bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500" onchange="updateQuestion(${index}, 'bloomIndex', this.value)">
+                                    ${bloomOptions}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <label class="text-xs text-blue-800 font-medium">配分</label>
+                            <input type="number" min="0" value="${q.score}" oninput="updateQuestion(${index}, 'score', this.value)" class="w-20 p-1 border border-blue-200 rounded text-center bg-white text-gray-800 font-bold outline-none focus:ring-1 focus:ring-blue-500">
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        // 新增手動題目
+        function addQuestion() {
+            questionsData.push({
+                id: questionsData.length + 1,
+                text: "新題目",
+                score: 1, // 預設 1 分
+                topicIndex: 0,
+                bloomIndex: 0
+            });
+            renderStep3();
+            recalculateTableFromQuestions();
+            
+            // 自動捲動到最底部，讓使用者看到新卡片
+            setTimeout(() => {
+                const container = document.getElementById('questionListContainer');
+                container.scrollTop = container.scrollHeight;
+            }, 50);
+        }
+
+        // 刪除題目
+        function deleteQuestion(index) {
+            if (confirm('確定要刪除這道題目嗎？')) {
+                questionsData.splice(index, 1);
+                renderStep3();
+                recalculateTableFromQuestions();
+            }
+        }
+
+        // 更新單一題目的資料，並觸發表格重算
+        function updateQuestion(index, field, value) {
+            if (field === 'text') {
+                questionsData[index][field] = value;
+                return; // 修改文字不需要重算分數
+            }
+            
+            let val = parseInt(value);
+            if (isNaN(val)) val = 0;
+            questionsData[index][field] = val;
+            recalculateTableFromQuestions();
+        }
+
+        // 依據題目清單重新計算整個表格的分數
+        function recalculateTableFromQuestions() {
+            // 清空當前分數矩陣
+            scores = topics.map(() => Array(bloomLevels.length).fill(0));
+            
+            // 重新累加每一題的分數
+            questionsData.forEach(q => {
+                const r = q.topicIndex;
+                const c = q.bloomIndex;
+                // 確保索引不越界
+                if (r >= 0 && r < topics.length && c >= 0 && c < bloomLevels.length) {
+                    scores[r][c] += (q.score || 0);
+                }
+            });
+
+            renderTable();
+        }
+
+        // 直接手動輸入表格的處理
+        function handleInput(r, c, value) {
+            let num = parseInt(value);
+            if (isNaN(num) || num < 0) num = 0;
+            scores[r][c] = num;
+            updateTotals();
+        }
+
+        function renderTable() {
+            const container = document.getElementById('tableContainer');
+            
+            let html = `
+                <table class="w-full text-center text-sm" id="tosTable">
+                    <thead>
+                        <tr>
+                            <th class="p-3 top-left-header shadow-sm w-48 text-left pl-4 rounded-tl-lg">教學主題 \\ 認知層次</th>
+            `;
+            
+            bloomLevels.forEach(level => {
+                html += `<th class="p-3 w-24 shadow-sm">${level}</th>`;
+            });
+            
+            html += `<th class="p-3 w-32 shadow-sm bg-blue-950 rounded-tr-lg">合計分數 ( % )</th></tr></thead><tbody>`;
+
+            topics.forEach((topic, r) => {
+                html += `
+                    <tr class="hover:bg-blue-50/50 transition-colors">
+                        <td class="p-3 text-left pl-4 row-header shadow-sm truncate max-w-[200px]" title="${topic}">${topic}</td>
+                `;
+                for (let c = 0; c < bloomLevels.length; c++) {
+                    // 若無分數則顯示空白，體驗更好
+                    const displayValue = scores[r][c] > 0 ? scores[r][c] : '';
+                    html += `
+                        <td class="p-2 bg-white">
+                            <input type="number" min="0" value="${displayValue}" 
+                                oninput="handleInput(${r}, ${c}, this.value)"
+                                class="score-input w-full p-2 text-center border border-gray-300 rounded text-gray-800 font-medium bg-white">
+                        </td>
+                    `;
+                }
+                html += `
+                        <td class="p-3 bg-gray-50 font-bold text-blue-900 border-l-2 border-l-blue-900" id="rowTotal_${r}">
+                            0 (0%)
+                        </td>
+                    </tr>
+                `;
+            });
+
+            // 底部合計列
+            html += `
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th class="p-3 text-right pr-4 bg-gray-200 text-gray-800 border-t-2 border-t-blue-900 font-bold sticky bottom-0 z-10 left-0">各層次總分</th>
+            `;
+            
+            for (let c = 0; c < bloomLevels.length; c++) {
+                html += `
+                        <td class="p-3 bg-gray-100 font-bold text-indigo-700 border-t-2 border-t-blue-900 sticky bottom-0 z-0" id="colTotal_${c}">
+                            0 <br><span class="text-xs text-gray-500" id="colPercent_${c}">(0%)</span>
+                        </td>
+                `;
+            }
+
+            html += `
+                        <td class="p-3 bg-blue-900 text-white font-black text-lg border-t-2 border-t-blue-900 sticky bottom-0 z-0 rounded-br-lg" id="finalTotalCell">
+                            0
+                        </td>
+                    </tr>
+                </tfoot>
+                </table>
+            `;
+
+            container.innerHTML = html;
+            updateTotals();
+        }
+
+        function updateTotals() {
+            if (topics.length === 0) return;
+            
+            let rowSums = new Array(topics.length).fill(0);
+            let colSums = new Array(bloomLevels.length).fill(0);
+            let grandTotal = 0;
+
+            // 計算加總
+            for (let r = 0; r < topics.length; r++) {
+                for (let c = 0; c < bloomLevels.length; c++) {
+                    let val = scores[r][c];
+                    rowSums[r] += val;
+                    colSums[c] += val;
+                    grandTotal += val;
+                }
+            }
+
+            const target = getTargetScore();
+
+            // 更新 DOM: 列總計
+            for (let r = 0; r < topics.length; r++) {
+                const pct = grandTotal > 0 ? ((rowSums[r] / grandTotal) * 100).toFixed(1) : 0;
+                document.getElementById(`rowTotal_${r}`).innerText = `${rowSums[r]} (${pct}%)`;
+            }
+
+            // 更新 DOM: 行總計
+            for (let c = 0; c < bloomLevels.length; c++) {
+                document.getElementById(`colTotal_${c}`).childNodes[0].nodeValue = colSums[c] + ' ';
+                const pct = grandTotal > 0 ? ((colSums[c] / grandTotal) * 100).toFixed(1) : 0;
+                document.getElementById(`colPercent_${c}`).innerText = `(${pct}%)`;
+            }
+
+            // 更新總計顯示
+            document.getElementById('finalTotalCell').innerText = grandTotal;
+            
+            const displayObj = document.getElementById('grandTotalDisplay');
+            displayObj.innerText = `${grandTotal} / ${target}`;
+            
+            // 變色邏輯：大於小於目標總分顯示紅色，剛好符合顯示綠色
+            if (grandTotal === target) {
+                displayObj.classList.remove('bg-gray-200', 'text-gray-800', 'bg-red-100', 'text-red-700');
+                displayObj.classList.add('bg-green-100', 'text-green-700');
+            } else {
+                displayObj.classList.remove('bg-gray-200', 'text-gray-800', 'bg-green-100', 'text-green-700');
+                displayObj.classList.add('bg-red-100', 'text-red-700');
+            }
+        }
+
+        // 綁定目標總分的即時更新事件
+        document.getElementById('targetScore').addEventListener('input', () => {
+            if (topics.length > 0) updateTotals();
+        });
+
+        // 複製表格至剪貼簿 (支援 Word 貼上)
+        function copyTableToWord() {
+            const table = document.getElementById('tosTable');
+            if (!table) return;
+
+            // 1. 複製一份表格，避免修改到畫面上的 UI
+            const clonedTable = table.cloneNode(true);
+
+            // 2. 將輸入框 (<input>) 替換為純文字，這樣 Word 才能正確顯示數字
+            const inputs = clonedTable.querySelectorAll('input');
+            inputs.forEach(input => {
+                const textNode = document.createTextNode(input.value || "0");
+                input.parentNode.replaceChild(textNode, input);
+            });
+
+            // 3. 加入基礎 inline CSS 確保貼到 Word 時有實體邊框
+            clonedTable.style.borderCollapse = 'collapse';
+            clonedTable.style.width = '100%';
+            clonedTable.style.fontFamily = 'sans-serif';
+            clonedTable.style.backgroundColor = 'transparent';
+
+            const cells = clonedTable.querySelectorAll('th, td');
+            cells.forEach(cell => {
+                cell.style.border = '1px solid #000000';
+                cell.style.padding = '8px';
+                cell.style.textAlign = 'center';
+                cell.style.backgroundColor = 'transparent'; // 無底色
+                cell.style.color = '#000000'; // 純黑字
+            });
+
+            // 4. 建立隱藏的容器來選取內容
+            const hiddenDiv = document.createElement('div');
+            hiddenDiv.style.position = 'absolute';
+            hiddenDiv.style.left = '-9999px';
+            hiddenDiv.appendChild(clonedTable);
+            document.body.appendChild(hiddenDiv);
+
+            // 5. 選取並複製
+            const selection = window.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(hiddenDiv);
+            selection.removeAllRanges();
+            selection.addRange(range);
+
+            const btn = document.getElementById('copyBtn');
+            const originalText = btn.innerHTML;
+
+            try {
+                document.execCommand('copy');
+                // 成功提示
+                btn.innerHTML = '✅ 已複製！可貼上至 Word';
+                btn.classList.add('bg-green-50', 'text-green-700', 'border-green-300');
+            } catch (err) {
+                console.error('複製失敗', err);
+                btn.innerHTML = '❌ 複製失敗';
+            }
+
+            // 2 秒後恢復按鈕狀態
+            setTimeout(() => {
+                btn.innerHTML = originalText;
+                btn.className = 'flex items-center gap-1 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 py-1.5 px-3 rounded shadow-sm text-sm font-medium transition-colors';
+            }, 2000);
+
+            // 6. 清理 DOM 與選取範圍
+            selection.removeAllRanges();
+            document.body.removeChild(hiddenDiv);
+        }
+        
+    </script>
+</body>
+</html>
